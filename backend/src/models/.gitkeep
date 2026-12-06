@@ -1,0 +1,2 @@
+// Mongoose data models (e.g., User, VaultFile, AuditLog) will be added here
+// when database persistence and security modules are implemented.

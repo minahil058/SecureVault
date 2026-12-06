@@ -1,0 +1,44 @@
+# Render Blueprint for the SecureVault API.
+#
+# Render Persistent Disks require a paid instance type. The disk is mounted at
+# /var/data and the application stores ciphertext in /var/data/storage. The
+# database remains MongoDB Atlas (or another external MongoDB); no database
+# process or database files live on this disk.
+services:
+  - type: web
+    name: securevault-api
+    runtime: node
+    plan: starter
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: securevault-storage
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: STORAGE_DIR
+        value: /var/data/storage
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: COOKIE_NAME
+        value: sv_token
+      - key: COOKIE_SAMESITE
+        value: none
+      - key: CSRF_COOKIE_NAME
+        value: sv_csrf
+      - key: CSRF_TOKEN_TTL_SECONDS
+        value: "3600"
+      - key: MAX_FILE_SIZE_MB
+        value: "10"
+      - key: MONGO_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: FILE_ENCRYPTION_KEY
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false

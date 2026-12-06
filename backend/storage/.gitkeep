@@ -1,0 +1,3 @@
+# Keep private storage directory tracked without committing stored files
+*
+!.gitkeep
