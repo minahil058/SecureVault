@@ -41,3 +41,11 @@ export const deleteFile = async (fileId) => {
   const response = await apiClient.delete(`/files/${fileId}`);
   return response.data;
 };
+
+export const downloadEncryptedFile = async (fileId) => {
+  const response = await apiClient.get(`/files/${fileId}/download-encrypted`, {
+    responseType: 'blob',
+    timeout: 60000,
+  });
+  return response.data;
+};

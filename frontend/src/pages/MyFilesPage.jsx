@@ -19,7 +19,7 @@ import DashboardLayout from '../components/DashboardLayout';
 import StatusBadge from '../components/StatusBadge';
 import { ROUTES } from '../config/routes';
 import { extractApiErrorMessage } from '../services/apiClient';
-import { deleteFile, downloadFile, fetchFiles } from '../services/fileService';
+import { deleteFile, downloadEncryptedFile, downloadFile, fetchFiles } from '../services/fileService';
 import { formatBytes, formatTimestamp } from '../utils/formatters';
 
 const pickFileIcon = (mimeType = '') => {
@@ -40,6 +40,7 @@ function MyFilesPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [downloadingId, setDownloadingId] = useState('');
+  const [downloadingEncryptedId, setDownloadingEncryptedId] = useState('');
   const [pendingDeleteFile, setPendingDeleteFile] = useState(null);
   const [deletingId, setDeletingId] = useState('');
   const [feedback, setFeedback] = useState({ type: '', text: '' });
@@ -124,6 +125,43 @@ function MyFilesPage() {
         window.URL.revokeObjectURL(objectUrl);
       }
       setDownloadingId('');
+    }
+  };
+
+  const handleDownloadEncrypted = async (file) => {
+    if (downloadingEncryptedId) return;
+
+    setDownloadingEncryptedId(file.id);
+    setFeedback({ type: '', text: '' });
+
+    let objectUrl = '';
+    try {
+      const blob = await downloadEncryptedFile(file.id);
+      objectUrl = window.URL.createObjectURL(blob);
+
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `${file.originalFilename}.enc`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+
+      setFeedback({
+        type: 'success',
+        text: `Encrypted file "${file.originalFilename}.enc" downloaded successfully.` +
+          ` Store the IV and auth tag headers from the response for decryption.`,
+      });
+    } catch (error) {
+      const message = await extractApiErrorMessage(
+        error,
+        `Failed to download encrypted file "${file.originalFilename}".`
+      );
+      setFeedback({ type: 'danger', text: message });
+    } finally {
+      if (objectUrl) {
+        window.URL.revokeObjectURL(objectUrl);
+      }
+      setDownloadingEncryptedId('');
     }
   };
 
@@ -321,6 +359,7 @@ function MyFilesPage() {
                   {filteredFiles.map((file) => {
                     const FileIcon = pickFileIcon(file.mimeType);
                     const isDownloading = downloadingId === file.id;
+                    const isDownloadingEncrypted = downloadingEncryptedId === file.id;
                     const isDeleting = deletingId === file.id;
 
                     return (
@@ -354,13 +393,22 @@ function MyFilesPage() {
                               disabled={Boolean(downloadingId) || Boolean(deletingId)}
                               onClick={() => handleDownload(file)}
                             >
-                              {isDownloading ? 'Decrypting...' : 'Download'}
+  {isDownloading ? 'Decrypting...' : 'Download'}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              icon={FileCode2}
+                              disabled={Boolean(downloadingEncryptedId) || Boolean(deletingId)}
+                              onClick={() => handleDownloadEncrypted(file)}
+                            >
+                              {isDownloadingEncrypted ? 'Downloading Encrypted...' : 'Download Encrypted'}
                             </Button>
                             <Button
                               variant="danger"
                               size="sm"
                               icon={Trash2}
-                              disabled={Boolean(downloadingId) || Boolean(deletingId)}
+                              disabled={Boolean(downloadingId) || Boolean(downloadingEncryptedId) || Boolean(deletingId)}
                               onClick={() => {
                                 setFeedback({ type: '', text: '' });
                                 setPendingDeleteFile(file);

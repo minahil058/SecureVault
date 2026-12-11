@@ -19,6 +19,11 @@ const vaultFileSchema = new mongoose.Schema(
       trim: true,
       default: 'application/octet-stream',
     },
+    sha256Hash: {
+      type: String,
+      required: [true, 'SHA-256 hash is required'],
+      trim: true,
+    },
     size: {
       type: Number,
       required: [true, 'File size is required'],
@@ -49,6 +54,7 @@ vaultFileSchema.methods.toPublicMetadata = function toPublicMetadata() {
     id: this._id.toString(),
     originalFilename: this.originalFilename,
     mimeType: this.mimeType,
+    sha256Hash: this.sha256Hash,
     size: this.size,
     owner: this.owner.toString(),
     createdAt: this.createdAt,

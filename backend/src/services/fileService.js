@@ -1,6 +1,8 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import mongoose from 'mongoose';
 import VaultFile from '../models/VaultFile.js';
+import AuditLog from '../models/AuditLog.js';
 import { AppError } from '../utils/AppError.js';
 import { decryptBuffer, encryptBuffer } from '../utils/fileCrypto.js';
 import {
@@ -9,6 +11,26 @@ import {
   sanitizeOriginalFilename,
 } from '../utils/filePath.js';
 import { ensureStorageDirectory } from '../utils/storage.js';
+
+const logIntegrityFailure = async (fileId, ownerId, clientInfo = null) => {
+  try {
+    await AuditLog.create({
+      eventType: 'FILE_INTEGRITY_FAILURE',
+      userId: ownerId,
+      email: null,
+      outcome: 'failure',
+      ipAddress: clientInfo?.ipAddress || null,
+      userAgent: clientInfo?.userAgent || null,
+      safeMetadata: {
+        fileId,
+        action: 'integrity_verification_failed',
+        reason: 'decrypted_content_hash_mismatch',
+      },
+    });
+  } catch (error) {
+    console.error('[audit] Failed to write integrity failure log:', error.message);
+  }
+};
 
 const findOwnedFileOrThrow = async (fileId, ownerId) => {
   if (!mongoose.Types.ObjectId.isValid(fileId)) {
@@ -38,6 +60,7 @@ export const storeEncryptedFile = async ({ file, ownerId }) => {
       ? file.mimetype.trim().slice(0, 127)
       : 'application/octet-stream';
 
+  const sha256Hash = crypto.createHash('sha256').update(file.buffer).digest('hex');
   const { encryptedBuffer, iv, authTag } = encryptBuffer(file.buffer);
   const storedFilename = generateStoredFilename();
   const targetPath = resolveSafeStoragePath(storedFilename);
@@ -50,6 +73,7 @@ export const storeEncryptedFile = async ({ file, ownerId }) => {
       originalFilename,
       storedFilename,
       mimeType,
+      sha256Hash,
       size: file.buffer.length,
       iv,
       authTag,
@@ -84,10 +108,44 @@ export const getDecryptedFileForOwner = async ({ fileId, ownerId }) => {
 
   const decryptedBuffer = decryptBuffer(encryptedBuffer, vaultFile.iv, vaultFile.authTag);
 
+  const computedHash = crypto.createHash('sha256').update(decryptedBuffer).digest('hex');
+  if (computedHash !== vaultFile.sha256Hash) {
+    await logIntegrityFailure(fileId, ownerId);
+    throw new AppError(
+      500,
+      'File integrity verification failed: decrypted content does not match the stored SHA-256 hash.',
+      'FILE_INTEGRITY_FAILED'
+    );
+  }
+
   return {
     decryptedBuffer,
     originalFilename: vaultFile.originalFilename,
     mimeType: vaultFile.mimeType,
+  };
+};
+
+export const getEncryptedFileForOwner = async ({ fileId, ownerId }) => {
+  const vaultFile = await findOwnedFileOrThrow(fileId, ownerId);
+  const targetPath = resolveSafeStoragePath(vaultFile.storedFilename);
+
+  let encryptedBuffer;
+  try {
+    encryptedBuffer = await fs.readFile(targetPath);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      throw new AppError(404, 'Encrypted file payload is missing from storage.');
+    }
+    throw error;
+  }
+
+  return {
+    encryptedBuffer,
+    originalFilename: vaultFile.originalFilename,
+    mimeType: vaultFile.mimeType,
+    iv: vaultFile.iv,
+    authTag: vaultFile.authTag,
+    sha256Hash: vaultFile.sha256Hash,
   };
 };
 
