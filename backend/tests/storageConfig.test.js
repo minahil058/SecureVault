@@ -44,15 +44,58 @@ describe('Persistent file storage configuration', () => {
     assert.equal(path.isAbsolute(resolveStorageDir(absolute, backendRoot)), true);
   });
 
-  it('creates nested storage directories safely and idempotently', async () => {
-    const nested = path.join(tempRoot, 'nested', 'storage', 'files');
+  it('creates the application subdirectory when the mount root already exists', async () => {
+    // Simulate Render: the mount root (/var/data) already exists; we only create /var/data/storage.
+    const mountRoot = path.join(tempRoot, 'mounted-disk');
+    await fs.mkdir(mountRoot, { recursive: true });
 
-    const first = await ensureStorageDirectory(nested);
-    const second = await ensureStorageDirectory(nested);
+    const appDir = path.join(mountRoot, 'storage');
+    const first = await ensureStorageDirectory(appDir);
+    const second = await ensureStorageDirectory(appDir);
 
-    assert.equal(first, path.resolve(nested));
-    assert.equal(second, path.resolve(nested));
-    assert.equal((await fs.stat(nested)).isDirectory(), true);
+    assert.equal(first, path.resolve(appDir));
+    assert.equal(second, path.resolve(appDir));
+    assert.equal((await fs.stat(appDir)).isDirectory(), true);
+  });
+
+  it('throws a clear error when the mount root does not exist', async () => {
+    const nonexistentRoot = path.join(tempRoot, 'no-such-mount');
+    const appDir = path.join(nonexistentRoot, 'storage');
+
+    await assert.rejects(
+      ensureStorageDirectory(appDir),
+      (error) => {
+        assert.ok(error.message.includes(nonexistentRoot));
+        assert.ok(error.message.includes('Mount a persistent disk'));
+        return true;
+      }
+    );
+  });
+
+  it('throws a clear EACCES error when the mount root is not writable', async () => {
+    if (process.platform === 'win32') {
+      // Windows does not enforce Unix permission bits; chmod 0o555 does not
+      // prevent file creation. Skip the permission test on this platform.
+      return;
+    }
+
+    const mountRoot = path.join(tempRoot, 'read-only-mount');
+    await fs.mkdir(mountRoot, { recursive: true });
+    await fs.chmod(mountRoot, 0o555); // read+execute only, no write
+
+    const appDir = path.join(mountRoot, 'storage');
+
+    await assert.rejects(
+      ensureStorageDirectory(appDir),
+      (error) => {
+        assert.ok(error.message.includes(appDir));
+        assert.ok(error.message.includes('Permission denied'));
+        return true;
+      }
+    ).finally(() => {
+      // Restore writability so cleanup can remove the directory
+      fs.chmod(mountRoot, 0o755).catch(() => {});
+    });
   });
 
   it('resolves upload/download/delete filenames inside the configured directory', () => {
